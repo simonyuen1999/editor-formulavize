@@ -63,6 +63,7 @@
     @tutorial-clicked="onTutorialClicked"
     @open-export="showExportPopup = true"
     @open-options="showOptionsPopup = true"
+    @open-renderer-select="showRendererSelect = true"
     @copy-source="copySourceToClipboard"
   />
   <ExportOptionsPopup
@@ -75,6 +76,12 @@
     v-model:enable-tabbing-in-editor="enableTabbingInEditor"
     v-model:debug-mode="debugMode"
     v-model:theme-mode="themeMode"
+  />
+  <RendererSelectPopup
+    v-model:show-renderer-select="showRendererSelect"
+    :renderer-plugins="rendererPlugins"
+    :active-renderer-name="activeRendererName"
+    @renderer-selected="selectRenderer"
   />
   <TutorialLevelSelect
     v-model:show-dialog="showTutorialLevelSelect"
@@ -98,6 +105,7 @@ import ToolBar from "./components/ToolBar.vue";
 import ConfettiEffect from "./components/ConfettiEffect.vue";
 import ExportOptionsPopup from "./components/ExportOptionsPopup.vue";
 import OptionsPopup from "./components/OptionsPopup.vue";
+import RendererSelectPopup from "./components/RendererSelectPopup.vue";
 import { Dag } from "@formulavize/compiler-frontend-fiz/dag";
 import { OptionsStore } from "./optionsStore";
 import { TutorialManager } from "./tutorial/tutorialManager";
@@ -123,6 +131,7 @@ const debugMode = ref(false);
 const enableTabbingInEditor = ref(false);
 const showExportPopup = ref(false);
 const showOptionsPopup = ref(false);
+const showRendererSelect = ref(false);
 const tutorialMode = ref(false);
 const savedEditorText = ref("");
 const tutorialManager = new TutorialManager();
@@ -155,8 +164,11 @@ const {
 
 const {
   activePlugin,
+  activeRendererName,
   rendererComponent,
   rendererNames,
+  rendererPlugins,
+  selectRenderer,
   supportedExportFormats,
 } = useRendererRegistry(() => curDag.value as Dag, defaultRendererPlugins);
 

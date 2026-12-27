@@ -1,4 +1,4 @@
-import { shallowRef, computed, markRaw } from "vue";
+import { shallowRef, computed, markRaw, ref } from "vue";
 import { Dag } from "@formulavize/compiler-frontend-fiz/dag";
 import {
   ExportFormat,
@@ -13,7 +13,8 @@ import {
  * A recipe selects its renderer with a '^<rendererName>{ }' directive; see
  * RendererRegistry.resolveFor for how a name is matched and what happens when
  * a recipe names several. This composable adds nothing but Vue reactivity on
- * top of that, so the editor and the CLI resolve renderers identically.
+ * top of that resolution. A user can additionally pick a renderer in the UI,
+ * which overrides the recipe's choice for this session until cleared.
  */
 export function useRendererRegistry(
   getDag: () => Dag,
@@ -33,9 +34,23 @@ export function useRendererRegistry(
     registeredPlugins.value = [...registeredPlugins.value, markRaw(plugin)];
   }
 
-  const activePlugin = computed<RendererPlugin | undefined>(() =>
+  // A choice made through the renderer picker. Undefined means "follow the
+  // recipe"; keeping the two concepts separate lets the dialog override a
+  // directive without rewriting the user's source.
+  const rendererOverrideName = ref<string | undefined>(undefined);
+
+  const recipeSelectedPlugin = computed<RendererPlugin | undefined>(() =>
     registry.value.resolveFor(getDag()),
   );
+
+  const activePlugin = computed<RendererPlugin | undefined>(() => {
+    const override = rendererOverrideName.value;
+    if (override !== undefined) {
+      const overriddenPlugin = registry.value.get(override);
+      if (overriddenPlugin !== undefined) return overriddenPlugin;
+    }
+    return recipeSelectedPlugin.value;
+  });
 
   const activeRendererName = computed<string>(
     () => activePlugin.value?.name ?? "",
@@ -53,12 +68,28 @@ export function useRendererRegistry(
   // Names the editor offers after a '^'.
   const rendererNames = computed<string[]>(() => registry.value.names());
 
+  // Everything the renderer picker can offer, in registration order.
+  const rendererPlugins = computed<readonly RendererPlugin[]>(() =>
+    registry.value.list(),
+  );
+
+  /**
+   * Make a registered renderer active independently of the recipe's renderer
+   * directives. Pass undefined to return to recipe-driven selection.
+   */
+  function selectRenderer(name: string | undefined): void {
+    rendererOverrideName.value =
+      name !== undefined && registry.value.has(name) ? name : undefined;
+  }
+
   return {
     activePlugin,
     activeRendererName,
     rendererComponent,
     supportedExportFormats,
     rendererNames,
+    rendererPlugins,
     registerRenderer,
+    selectRenderer,
   };
 }

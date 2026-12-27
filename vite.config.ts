@@ -14,5 +14,12 @@ export default defineConfig({
   },
   test: {
     include: ["tests/**/*.test.ts"],
+    server: {
+      deps: {
+        // Vuetify's component modules import their own CSS. Inline the package
+        // in Vitest so those imports go through Vite instead of Node's loader.
+        inline: ["vuetify"],
+      },
+    },
   },
 });

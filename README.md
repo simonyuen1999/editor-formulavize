@@ -43,7 +43,8 @@ drawn.
   name-based bindings that style every call sharing a name.
 - **Pluggable renderers** — the app ships a Cytoscape.js renderer (dagre, ELK,
   breadthfirst, and manual layouts) plus a minimal text renderer; a recipe picks
-  one with `^<name>{ }`.
+  one with `^<name>{ }`, or the toolbar's renderer picker overrides it for the
+  browser session.
 - **Interactive tutorial** — the language taught one puzzle at a time, in the
   app, with per-module level select and saved progress.
 - **Light, dark, and system themes**, carried through the editor and the

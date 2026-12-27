@@ -16,6 +16,18 @@
         <v-icon :icon="mdiExport" />
         <v-tooltip activator="parent" text="Export Image" location="bottom" />
       </v-btn>
+      <v-btn
+        icon
+        aria-label="Select renderer"
+        @click="$emit('open-renderer-select')"
+      >
+        <v-icon :icon="mdiViewDashboardOutline" />
+        <v-tooltip
+          activator="parent"
+          text="Select Renderer"
+          location="bottom"
+        />
+      </v-btn>
       <v-btn icon :active="tutorialMode" @click="$emit('tutorial-clicked')">
         <v-icon :icon="mdiSchoolOutline" />
         <v-tooltip activator="parent" text="Tutorial" location="bottom" />
@@ -40,6 +52,7 @@ import {
   mdiExport,
   mdiTextBoxOutline,
   mdiCogOutline,
+  mdiViewDashboardOutline,
 } from "@mdi/js";
 export default defineComponent({
   name: "ToolBar",
@@ -49,7 +62,13 @@ export default defineComponent({
       default: false,
     },
   },
-  emits: ["open-export", "open-options", "copy-source", "tutorial-clicked"],
+  emits: [
+    "open-export",
+    "open-options",
+    "open-renderer-select",
+    "copy-source",
+    "tutorial-clicked",
+  ],
   setup(_, { emit }) {
     const copied = ref(false);
     let copyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -69,6 +88,7 @@ export default defineComponent({
       mdiExport,
       mdiTextBoxOutline,
       mdiCogOutline,
+      mdiViewDashboardOutline,
       copied,
       handleCopySource,
     };

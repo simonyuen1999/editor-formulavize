@@ -137,7 +137,7 @@ Both renderer packages are pinned at `^1.0.1` or later, where `vue` became an
 each renderer's `.` entry, component and all — so the optionality costs it
 nothing and the range exists to keep the CLI's install Vue-free.
 
-`jsdom` is a **devDependency**, for the three test files that opt into
+`jsdom` is a **devDependency**, for the four test files that opt into
 `@vitest-environment jsdom`. The headless rendering stack (`jsdom` plus
 `@napi-rs/canvas` as optional peers of the cytoscape renderer) belongs to the
 CLI; nothing here imports a `./headless` subpath.
@@ -208,10 +208,13 @@ app formats nothing itself.
   editor **before** the tutorial callback runs, because positions computed for
   one document cannot be applied to a document the tutorial header has already
   moved on from.
-- **`useRendererRegistry`** adds nothing but Vue reactivity on top of
-  `RendererRegistry`, so the editor and the CLI resolve renderers identically.
-  `markRaw` keeps Vue from walking into renderer components and completion
-  tables, which are plain data the app only reads.
+- **`useRendererRegistry`** wraps `RendererRegistry` with Vue reactivity.
+  Recipe directives remain the base resolution shared with the CLI; the
+  toolbar's renderer picker calls `selectRenderer`, adding a session-only host
+  override so the right pane can switch without rewriting the recipe.
+  `rendererPlugins` is the ordered registry list that picker offers. `markRaw`
+  keeps Vue from walking into renderer components and completion tables, which
+  are plain data the app only reads.
 - **`useAppTheme`** resolves `light | dark | system` against
   `prefers-color-scheme`, then applies it twice: Vuetify's own theme, and a
   `dark` class on `<html>` that the CSS custom properties in `App.vue` key off.
@@ -223,6 +226,10 @@ app formats nothing itself.
 whatever component it is handed via `<component :is>`, and `export()` delegates
 to that renderer's own implementation. An absent renderer component leaves the
 canvas empty rather than failing to mount.
+
+The top-right toolbar has a renderer-picker icon. Its dialog lists
+`rendererPlugins` from `useRendererRegistry` and emits the chosen name; the
+picker knows only the registry, so adding a renderer does not touch it.
 
 ### TextEditor and the tutorial header
 
@@ -319,8 +326,9 @@ pnpm vitest run tests/unit/path/to/file.test.ts   # one file
 
 The default environment is **node**, which is why telemetry is inert and why
 anything needing a DOM opts in per file with `@vitest-environment jsdom` —
-three files do (`tests/unit/editor/colorPickerView.test.ts`,
+four files do (`tests/unit/editor/colorPickerView.test.ts`,
 `tests/unit/components/textEditor.test.ts`,
+`tests/unit/components/rendererSelectPopup.test.ts`,
 `tests/integration/renderers/defaultRenderers.test.ts`). That, and nothing
 else, is what `jsdom` is a devDependency for.
 

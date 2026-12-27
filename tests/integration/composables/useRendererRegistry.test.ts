@@ -131,6 +131,71 @@ describe("useRendererRegistry", () => {
     });
   });
 
+  describe("the renderer picker", () => {
+    test("lists every registered plugin in registration order", () => {
+      const { rendererPlugins } = setupRegistry(() => new Dag("empty-dag"));
+      expect(rendererPlugins.value).toEqual(testPlugins);
+    });
+
+    test("overrides the recipe's selection until cleared", async () => {
+      const {
+        activePlugin,
+        activeRendererName,
+        rendererComponent,
+        supportedExportFormats,
+        selectRenderer,
+      } = setupRegistry(() => makeDagWithDirectives("minimal"));
+
+      expect(activeRendererName.value).toBe("minimal");
+
+      selectRenderer("cytoscape");
+      await nextTick();
+
+      expect(activeRendererName.value).toBe("cytoscape");
+      expect(activePlugin.value).toBe(cytoscapeStub);
+      expect(rendererComponent.value).toBe(cytoscapeStub.component);
+      expect(supportedExportFormats.value).toEqual([
+        ExportFormat.PNG,
+        ExportFormat.SVG,
+      ]);
+
+      selectRenderer(undefined);
+      await nextTick();
+
+      expect(activeRendererName.value).toBe("minimal");
+      expect(activePlugin.value).toBe(minimalStub);
+      expect(rendererComponent.value).toBe(minimalStub.component);
+      expect(supportedExportFormats.value).toEqual([ExportFormat.PNG]);
+    });
+
+    test("keeps an explicit choice when the recipe's directive changes", async () => {
+      const curDag = shallowRef<Dag>(makeDagWithDirectives("cytoscape"));
+      const { activeRendererName, selectRenderer } = setupRegistry(
+        () => curDag.value,
+      );
+
+      selectRenderer("minimal");
+      await nextTick();
+      expect(activeRendererName.value).toBe("minimal");
+
+      curDag.value = makeDagWithDirectives("cytoscape");
+      await nextTick();
+
+      expect(activeRendererName.value).toBe("minimal");
+    });
+
+    test("ignores an unregistered choice and follows the recipe again", async () => {
+      const { activeRendererName, selectRenderer } = setupRegistry(() =>
+        makeDagWithDirectives("minimal"),
+      );
+
+      selectRenderer("madeup");
+      await nextTick();
+
+      expect(activeRendererName.value).toBe("minimal");
+    });
+  });
+
   describe("supportedExportFormats", () => {
     test("returns the active renderer's formats", () => {
       const { supportedExportFormats } = setupRegistry(
