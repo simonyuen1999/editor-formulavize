@@ -42,9 +42,15 @@ drawn.
 - **CSS-like styling** — reusable style tags, per-call style blocks, and
   name-based bindings that style every call sharing a name.
 - **Pluggable renderers** — the app ships a Cytoscape.js renderer (dagre, ELK,
-  breadthfirst, and manual layouts) plus a minimal text renderer; a recipe picks
-  one with `^<name>{ }`, or the toolbar's renderer picker overrides it for the
-  browser session.
+  breadthfirst, and manual layouts), a minimal text renderer, and an initial
+  Animate renderer built on Cytoscape.js; a recipe picks one with
+  `^<name>{ }`, or the toolbar's renderer picker overrides it for the browser
+  session.
+- **Animation timeline** — the Animate renderer adds a fixed-size light-green
+  vertical slider to the right of the graph. Drag it down to restore nodes and
+  edges from light grey to their recipe colours in top-to-bottom order. The
+  play icon above it animates one layer-phase per second, and the reset icon
+  below returns to the top.
 - **Interactive tutorial** — the language taught one puzzle at a time, in the
   app, with per-module level select and saved progress.
 - **Light, dark, and system themes**, carried through the editor and the
@@ -105,7 +111,7 @@ fiz source (CodeMirror editor)
   → [@formulavize/renderer-cytoscape-formulavize]  → interactive graph
 ```
 
-The packages this app composes, all published to npm:
+The packages this app composes:
 
 | Package                                                                                                                    | What it is                             |
 | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
@@ -115,6 +121,7 @@ The packages this app composes, all published to npm:
 | [`@formulavize/renderer-api-formulavize`](https://www.npmjs.com/package/@formulavize/renderer-api-formulavize)             | The renderer contract and registry     |
 | [`@formulavize/renderer-cytoscape-formulavize`](https://www.npmjs.com/package/@formulavize/renderer-cytoscape-formulavize) | The default Cytoscape.js renderer      |
 | [`@formulavize/renderer-minimal-formulavize`](https://www.npmjs.com/package/@formulavize/renderer-minimal-formulavize)     | A text renderer; the reference plugin  |
+| `@formulavize/renderer-animate-formulavize`                                                                                | Animate renderer with timeline slider  |
 
 [AGENTS.md](AGENTS.md) has the design notes: what belongs in this package and
 what belongs in a sibling, how the `src/` tree is laid out, how a renderer is

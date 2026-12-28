@@ -1,6 +1,7 @@
 import { RendererPlugin } from "@formulavize/renderer-api-formulavize";
 import { cytoscapePlugin } from "@formulavize/renderer-cytoscape-formulavize";
 import { minimalPlugin } from "@formulavize/renderer-minimal-formulavize";
+import { animatePlugin } from "@formulavize/renderer-animate-formulavize";
 
 /**
  * Renderers the app ships with.
@@ -12,4 +13,5 @@ import { minimalPlugin } from "@formulavize/renderer-minimal-formulavize";
 export const defaultRendererPlugins: readonly RendererPlugin[] = [
   cytoscapePlugin,
   minimalPlugin,
+  animatePlugin,
 ];

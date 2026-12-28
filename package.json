@@ -26,6 +26,7 @@
     "@codemirror/view": "^6.43.15",
     "@formulavize/compiler-frontend-fiz": "^1.0.0",
     "@formulavize/lang-fiz": "^2.3.1",
+    "@formulavize/renderer-animate-formulavize": "file:../renderer-animate-formulavize",
     "@formulavize/renderer-api-formulavize": "^1.0.0",
     "@formulavize/renderer-cytoscape-formulavize": "^1.0.2",
     "@formulavize/renderer-minimal-formulavize": "^1.0.1",

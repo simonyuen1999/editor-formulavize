@@ -132,7 +132,8 @@ declarations of a private property 'id'`). Check with:
 ls -d node_modules/.pnpm/@formulavize+compiler-frontend-fiz*  # exactly one
 ```
 
-Both renderer packages are pinned at `^1.0.1` or later, where `vue` became an
+The Cytoscape and minimal renderer packages are pinned at `^1.0.1` or later,
+where `vue` became an
 **optional** peer. Unlike the CLI, this app genuinely needs Vue — it imports
 each renderer's `.` entry, component and all — so the optionality costs it
 nothing and the range exists to keep the CLI's install Vue-free.

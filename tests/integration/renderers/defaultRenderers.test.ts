@@ -57,6 +57,17 @@ describe("the renderers the app ships with", () => {
     expect(active?.completions).toBeUndefined();
   });
 
+  test("the animate scaffold is registered and selectable by directive", async () => {
+    const active = await resolveFor("^animate{ }\nf()");
+    expect(active?.name).toBe("animate");
+    expect(active?.displayName).toBe("Animate Renderer");
+    expect(active?.supportedExportFormats).toEqual([
+      ExportFormat.PNG,
+      ExportFormat.JPG,
+      ExportFormat.SVG,
+    ]);
+  });
+
   test("an unregistered name is ignored", async () => {
     expect((await resolveFor("^bogus{ }\nf()"))?.name).toBe("cytoscape");
   });
