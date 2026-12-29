@@ -45,12 +45,16 @@ drawn.
   breadthfirst, and manual layouts), a minimal text renderer, and an initial
   Animate renderer built on Cytoscape.js; a recipe picks one with
   `^<name>{ }`, or the toolbar's renderer picker overrides it for the browser
-  session.
+  session. The Animate renderer is maintained in this repository under
+  `src/renderers/animate/`.
 - **Animation timeline** — the Animate renderer adds a fixed-size light-green
   vertical slider to the right of the graph. Drag it down to restore nodes and
-  edges from light grey to their recipe colours in top-to-bottom order. The
-  play icon above it animates one layer-phase per second, and the reset icon
-  below returns to the top.
+  edges from light grey to their recipe colours in the DAG's insertion order.
+  Every node and edge is one step. The play icon above it animates one step per
+  second, and the reset icon below returns to the top. Pending edges—connector
+  and filled arrowheads—are light grey at 10% opacity. Revealed edges get an
+  opaque line and filled arrow in their declared colours, or light grey when
+  none is declared.
 - **Interactive tutorial** — the language taught one puzzle at a time, in the
   app, with per-module level select and saved progress.
 - **Light, dark, and system themes**, carried through the editor and the
@@ -121,7 +125,11 @@ The packages this app composes:
 | [`@formulavize/renderer-api-formulavize`](https://www.npmjs.com/package/@formulavize/renderer-api-formulavize)             | The renderer contract and registry     |
 | [`@formulavize/renderer-cytoscape-formulavize`](https://www.npmjs.com/package/@formulavize/renderer-cytoscape-formulavize) | The default Cytoscape.js renderer      |
 | [`@formulavize/renderer-minimal-formulavize`](https://www.npmjs.com/package/@formulavize/renderer-minimal-formulavize)     | A text renderer; the reference plugin  |
-| `@formulavize/renderer-animate-formulavize`                                                                                | Animate renderer with timeline slider  |
+
+The Animate renderer is not a separate package: its browser-side plugin,
+Cytoscape integration, and timeline live in `src/renderers/animate/`, registered
+alongside the external renderers. This keeps a fresh checkout of this repository
+self-contained.
 
 [AGENTS.md](AGENTS.md) has the design notes: what belongs in this package and
 what belongs in a sibling, how the `src/` tree is laid out, how a renderer is

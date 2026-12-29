@@ -29,6 +29,14 @@ None of those paths exist any more. **Do not reintroduce one**: a feature the
 app and the CLI both need belongs in the compiler frontend, the contract, or a
 renderer, not here and in the CLI twice.
 
+The Animate renderer is the intentional in-repository exception. It originated
+as an untracked sibling package consumed through `file:`, which made a fresh
+checkout unable to reproduce the editor. Its browser-side plugin now lives in
+`src/renderers/animate/` and is registered from local source. Keep its
+renderer-specific code inside that folder; do not restore the sibling
+dependency or a `file:` link for it. The node-side headless entry point stays
+out of this browser host.
+
 `main` deploys to [editor.formulavize.com](https://editor.formulavize.com).
 
 ## Setup
@@ -98,11 +106,14 @@ error fails the build — and the deploy — before anything is emitted.
 - **Compiler internals.** Source goes in through `Compiler`; what comes back is
   an AST, a `Dag` and a list of diagnostics. Nothing here constructs or mutates
   either tree.
-- **Any renderer's vocabulary.** The app never names a cytoscape property, a
-  layout key or an ELK option prefix. `rendererPropertyCompleter.ts` offers
-  whatever the active renderer's `completions` returns, and a directive block's
-  `key: value` pairs are passed through whole — that `layout` narrows the rest
-  is the renderer's business, not this layer's.
+- **Any renderer's vocabulary outside its own module.** The app shell never
+  names a cytoscape property, a layout key or an ELK option prefix.
+  `rendererPropertyCompleter.ts` offers whatever the active renderer's
+  `completions` returns, and a directive block's `key: value` pairs are passed
+  through whole — that `layout` narrows the rest is the renderer's business,
+  not this layer's. The in-repo Animate renderer is the deliberate exception:
+  its Cytoscape-specific code stays in `src/renderers/animate/` and is reached
+  by the rest of the app only through its `RendererPlugin`.
 - **The renderer contract itself.** `IRenderer`, `RendererPlugin`,
   `ExportFormat` and the registry are `renderer-api-formulavize`'s. A renderer
   cannot implement a contract that lives inside the app consuming it.
@@ -110,11 +121,14 @@ error fails the build — and the deploy — before anything is emitted.
   parsing, no headless rendering stack. That is `cli-formulavize`.
 
 **Registering a renderer touches exactly one existing file**:
-`src/renderers/defaultRenderers.ts`. Add the package as a dependency, import
-its plugin, append it to the list — first entry is the default, used when a
-recipe selects none. `renderer-minimal-formulavize` is the worked reference.
+`src/renderers/defaultRenderers.ts`. For an external renderer, add the package
+as a dependency, import its plugin, and append it to the list. The in-repo
+Animate renderer is imported from `./animate` instead. The first entry is the
+default, used when a recipe selects none.
+`renderer-minimal-formulavize` is the worked reference for an external plugin.
 A renderer that the CLI ships too is registered in **both** that list and
-`cli-formulavize`'s `src/headlessRenderers.ts`.
+`cli-formulavize`'s `src/headlessRenderers.ts`; the local Animate renderer is
+browser-only and has no headless entry point here.
 
 ### Dependency rules
 
@@ -138,6 +152,12 @@ where `vue` became an
 each renderer's `.` entry, component and all — so the optionality costs it
 nothing and the range exists to keep the CLI's install Vue-free.
 
+The in-repo Animate renderer imports Cytoscape, its dagre/ELK/popper/SVG
+extensions, `@floating-ui/dom`, `file-saver`, `ts-pattern`, and `zod`, so those
+are direct dependencies of this package and their types stay declared here.
+Cytoscape must remain at `^3.35.0` or later: earlier releases ignore edge-colour
+alpha, while the timeline's pending edges use 10% opacity.
+
 `jsdom` is a **devDependency**, for the four test files that opt into
 `@vitest-environment jsdom`. The headless rendering stack (`jsdom` plus
 `@napi-rs/canvas` as optional peers of the cytoscape renderer) belongs to the
@@ -148,8 +168,9 @@ dependency that nothing imported and was removed. Do not re-add it without an
 actual route — note that Vuetify references `vue-router` in its `.d.ts` files,
 but `vue-tsc` type-checks clean without it as long as no component uses `to`.
 
-Local edits to a sibling package are **not** picked up here: this repo lists no
-`packages:` of its own, and where an outer overlay does list them it keeps
+Local edits to an external sibling package are **not** picked up here (the
+in-repo Animate renderer is edited directly under `src/renderers/animate/`):
+this repo lists no `packages:` of its own, and where an outer overlay does list them it keeps
 `link-workspace-packages` off, so every `@formulavize/*` dep resolves from the
 registry rather than from a checkout. `workspace:*` does not work
 either — this repo is its own workspace root with no `packages:` key, so
@@ -175,13 +196,17 @@ fiz source (CodeMirror editor)
   → [@formulavize/renderer-cytoscape-formulavize]  → interactive graph
 ```
 
+The selected renderer may instead be the in-repo Animate renderer in
+`src/renderers/animate/`, which uses the same Cytoscape engine and adds the
+timeline.
+
 | Path                    | Holds                                                            |
 | ----------------------- | ---------------------------------------------------------------- |
 | `src/App.vue`           | The wiring point: layout, debug tabs, popups, tutorial lifecycle |
 | `src/main.ts`           | Vuetify setup, tab components, telemetry init, mount             |
 | `src/components/`       | Editor, graph view, toolbar, popups, text dumps, confetti        |
 | `src/composables/`      | `useCompilation`, `useRendererRegistry`, `useAppTheme`           |
-| `src/renderers/`        | `defaultRenderers.ts` — the one renderer registration list       |
+| `src/renderers/`        | `defaultRenderers.ts` — the registration list, plus `animate/`   |
 | `src/autocomplete/`     | The completion index and its CodeMirror sources                  |
 | `src/editor/`           | CodeMirror extensions that are not completions                   |
 | `src/tutorial/`         | Lesson plan, puzzlets, progress, the default example recipe      |
@@ -319,6 +344,8 @@ store degrades to defaults rather than throwing.
 renderer registration; `tests/samples/` holds `.fiz` fixtures. Vitest picks up
 `tests/**/*.test.ts`, and tests import through the `src/*` alias
 (`src/optionsStore`), not relatively.
+`tests/unit/renderers/animate/` covers the migrated in-repo Animate renderer;
+its headless-only tests were intentionally not migrated.
 
 ```sh
 pnpm test
