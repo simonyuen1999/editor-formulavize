@@ -18,8 +18,12 @@ let wrapper: VueWrapper | null = null;
 
 interface TextEditorMethods {
   setEditorText: (text: string) => void;
+  getEditorText: () => string;
   setTutorialHeaderText: (text: string) => void;
   setExamplesText: (text: string) => void;
+  selectAll: () => void;
+  copySelection: () => Promise<void>;
+  pasteFromClipboard: () => Promise<void>;
 }
 
 type MountedEditor = VueWrapper & {
@@ -80,6 +84,10 @@ function pressUndo(editor: MountedEditor): boolean {
 
 function docText(editor: MountedEditor): string {
   return editorView(editor).state.doc.toString();
+}
+
+function liveEditorView(editor: MountedEditor): EditorView {
+  return editorView(editor) as unknown as EditorView;
 }
 
 // A user keystroke: no bypassWriteProtection, so the header filter sees it and
@@ -355,5 +363,121 @@ describe("TextEditor undo history", () => {
 
     expect(pressUndo(editor)).toBe(false);
     expect(docText(editor)).toBe("f(x)\n");
+  });
+});
+
+describe("TextEditor edit commands", () => {
+  let writeText: ReturnType<typeof vi.fn>;
+  let readText: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    writeText = vi.fn(async () => {});
+    readText = vi.fn(async () => "");
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText, readText },
+      configurable: true,
+    });
+  });
+
+  afterEach(() => {
+    delete (navigator as unknown as { clipboard?: Clipboard }).clipboard;
+  });
+
+  test("copySelection copies the selected text to the system clipboard", async () => {
+    const editor = mountEditor();
+    editor.vm.setEditorText("hello world");
+    liveEditorView(editor).dispatch({ selection: { anchor: 0, head: 5 } });
+
+    await editor.vm.copySelection();
+
+    expect(writeText).toHaveBeenCalledWith("hello");
+  });
+
+  test("copySelection does nothing when there is no selection", async () => {
+    const editor = mountEditor();
+    editor.vm.setEditorText("hello");
+    liveEditorView(editor).dispatch({ selection: { anchor: 2, head: 2 } });
+
+    await editor.vm.copySelection();
+
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  test("pasteFromClipboard inserts the clipboard at the cursor", async () => {
+    readText.mockResolvedValue("X");
+    const editor = mountEditor();
+    editor.vm.setEditorText("ab");
+    const view = liveEditorView(editor);
+    view.dispatch({ selection: { anchor: 1, head: 1 } });
+
+    await editor.vm.pasteFromClipboard();
+
+    expect(editor.vm.getEditorText()).toBe("aXb");
+    expect(view.state.selection.main.head).toBe(2);
+  });
+
+  test("pasteFromClipboard replaces the current selection", async () => {
+    readText.mockResolvedValue("hi");
+    const editor = mountEditor();
+    editor.vm.setEditorText("hello world");
+    const view = liveEditorView(editor);
+    view.dispatch({ selection: { anchor: 0, head: 5 } });
+
+    await editor.vm.pasteFromClipboard();
+
+    expect(editor.vm.getEditorText()).toBe("hi world");
+    expect(view.state.selection.main.head).toBe(2);
+  });
+
+  test("pasteFromClipboard ignores an empty clipboard", async () => {
+    readText.mockResolvedValue("");
+    const editor = mountEditor();
+    editor.vm.setEditorText("ab");
+    const view = liveEditorView(editor);
+    view.dispatch({ selection: { anchor: 1, head: 1 } });
+
+    await editor.vm.pasteFromClipboard();
+
+    expect(editor.vm.getEditorText()).toBe("ab");
+    expect(view.state.selection.main.head).toBe(1);
+  });
+
+  test("pasted text can be undone", async () => {
+    readText.mockResolvedValue("X");
+    const editor = mountEditor();
+    editor.vm.setEditorText("ab");
+    const view = liveEditorView(editor);
+    view.dispatch({ selection: { anchor: 1, head: 1 } });
+
+    await editor.vm.pasteFromClipboard();
+    expect(editor.vm.getEditorText()).toBe("aXb");
+    expect(pressUndo(editor)).toBe(true);
+    expect(editor.vm.getEditorText()).toBe("ab");
+  });
+
+  test("selectAll selects the whole document", () => {
+    const editor = mountEditor();
+    editor.vm.setEditorText("f()\ng()\n");
+    const view = liveEditorView(editor);
+    view.dispatch({ selection: { anchor: 0, head: 0 } });
+
+    editor.vm.selectAll();
+
+    expect(view.state.selection.main.from).toBe(0);
+    expect(view.state.selection.main.to).toBe(view.state.doc.length);
+  });
+});
+
+describe("TextEditor syntax highlighting", () => {
+  test("highlights fiz tokens after the document is replaced", () => {
+    const editor = mountEditor();
+    editor.vm.setEditorText('// comment\n*node{ color: "red" }\n');
+
+    const spans = Array.from(
+      document.body.querySelectorAll(".cm-content span"),
+      (span) => span.className,
+    ).filter(Boolean);
+
+    expect(spans.length).toBeGreaterThan(0);
   });
 });

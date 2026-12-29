@@ -1,19 +1,37 @@
 <template>
   <splitpanes id="panes" class="default-theme">
     <pane>
-      <TextEditor
-        ref="textEditor"
-        :editor-debounce-delay="editorDebounceDelay"
-        :enable-tabbing-in-editor="enableTabbingInEditor"
-        :code-diagnostics="curDiagnostics"
-        :completion-index="curCompletionIndex"
-        :debug-mode="debugMode"
-        :tutorial-mode="tutorialMode"
-        :active-renderer-plugin="activePlugin"
-        :renderer-names="rendererNames"
-        :is-dark="resolvedTheme === 'dark'"
-        @update-editorstate="updateEditorState"
-      />
+      <div class="editor-pane">
+        <EditorMenuBar
+          :file-name="fileName"
+          :has-working-file="hasWorkingFile"
+          @new="onNewFile"
+          @open="onOpenFile"
+          @save="onSaveFile"
+          @save-as="onSaveFileAs"
+          @file-info="onShowFileInfo"
+          @undo="textEditor?.undo()"
+          @redo="textEditor?.redo()"
+          @copy="textEditor?.copySelection()"
+          @paste="textEditor?.pasteFromClipboard()"
+          @select-all="textEditor?.selectAll()"
+        />
+        <TextEditor
+          ref="textEditor"
+          class="editor-body"
+          :editor-debounce-delay="editorDebounceDelay"
+          :enable-tabbing-in-editor="enableTabbingInEditor"
+          :code-diagnostics="curDiagnostics"
+          :completion-index="curCompletionIndex"
+          :debug-mode="debugMode"
+          :tutorial-mode="tutorialMode"
+          :active-renderer-plugin="activePlugin"
+          :renderer-names="rendererNames"
+          :is-dark="resolvedTheme === 'dark'"
+          @update-editorstate="updateEditorState"
+          @editor-ready="onEditorReady"
+        />
+      </div>
     </pane>
     <pane>
       <GraphView
@@ -85,11 +103,18 @@
     @select-puzzlet="onSelectPuzzlet"
     @restart-tutorial="onRestartTutorial"
   />
+  <FileInfoPopup v-model:show-file-info="showFileInfo" :file-info="fileInfo" />
+  <v-snackbar v-model="showError" :timeout="5000" color="error">
+    {{ errorMessage }}
+    <template #actions>
+      <v-btn variant="text" @click="showError = false">Close</v-btn>
+    </template>
+  </v-snackbar>
   <ConfettiEffect ref="confettiEffect" />
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from "vue";
+import { ref, computed, watch, onMounted, nextTick } from "vue";
 import { ExportFormat } from "@formulavize/renderer-api-formulavize";
 import TextEditor from "./components/TextEditor.vue";
 import GraphView from "./components/GraphView.vue";
@@ -98,6 +123,10 @@ import ToolBar from "./components/ToolBar.vue";
 import ConfettiEffect from "./components/ConfettiEffect.vue";
 import ExportOptionsPopup from "./components/ExportOptionsPopup.vue";
 import OptionsPopup from "./components/OptionsPopup.vue";
+import EditorMenuBar from "./components/EditorMenuBar.vue";
+import FileInfoPopup from "./components/FileInfoPopup.vue";
+import { useWorkingFile } from "./composables/useWorkingFile";
+import { FileInfo } from "./files/fileSystemAccess";
 import { Dag } from "@formulavize/compiler-frontend-fiz/dag";
 import { OptionsStore } from "./optionsStore";
 import { TutorialManager } from "./tutorial/tutorialManager";
@@ -128,9 +157,22 @@ const savedEditorText = ref("");
 const tutorialManager = new TutorialManager();
 const showTutorialLevelSelect = ref(false);
 const tutorialStartIndex = ref<number | null>(null);
+const showFileInfo = ref(false);
+const fileInfo = ref<FileInfo | null>(null);
+const showError = ref(false);
+const errorMessage = ref("");
 
 // Composables
 const { themeMode, resolvedTheme, applyTheme } = useAppTheme();
+const {
+  hasWorkingFile,
+  fileName,
+  newFile,
+  openFile,
+  saveFile,
+  saveFileAs,
+  describeFile,
+} = useWorkingFile();
 
 const {
   curEditorState,
@@ -240,6 +282,76 @@ function onRestartTutorial() {
   tutorialMode.value = true;
 }
 
+// A Vite HMR remount of the editor rebuilds it empty. Restore the document the
+// app last compiled if neither the draft nor the parent seed put it back.
+async function onEditorReady() {
+  await nextTick();
+  if (!textEditor.value) return;
+  if (textEditor.value.getEditorText().length > 0) return;
+  const text = curEditorState.value.doc.toString();
+  if (text.length === 0) return;
+  textEditor.value.setEditorText(text);
+}
+
+function getCurrentEditorText(): string {
+  return (
+    textEditor.value?.getEditorText() ?? curEditorState.value.doc.toString()
+  );
+}
+
+function reportFileError(error: unknown): void {
+  console.error("File operation failed:", error);
+  errorMessage.value =
+    error instanceof Error ? error.message : "File operation failed.";
+  showError.value = true;
+}
+
+function onNewFile() {
+  textEditor.value?.setEditorText("");
+  newFile();
+}
+
+async function onOpenFile() {
+  try {
+    const text = await openFile();
+    if (text === null) return;
+    textEditor.value?.setEditorText(text);
+  } catch (error) {
+    reportFileError(error);
+  }
+}
+
+async function onSaveFile() {
+  try {
+    await saveFile(getCurrentEditorText());
+  } catch (error) {
+    reportFileError(error);
+  }
+}
+
+async function onSaveFileAs() {
+  try {
+    await saveFileAs(getCurrentEditorText());
+  } catch (error) {
+    reportFileError(error);
+  }
+}
+
+async function onShowFileInfo() {
+  try {
+    const info = await describeFile();
+    if (!info) return;
+    fileInfo.value = {
+      name: info.name,
+      lastModified: info.lastModified,
+      size: info.size,
+    };
+    showFileInfo.value = true;
+  } catch (error) {
+    reportFileError(error);
+  }
+}
+
 // Lifecycle
 onMounted(() => {
   const savedOptions = optionsStore.load();
@@ -305,6 +417,19 @@ html.dark .splitpanes.default-theme .splitpanes__splitter:after {
 </style>
 
 <style scoped>
+.editor-pane {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+.editor-body {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
 #toolbar {
   position: absolute;
   top: 0;

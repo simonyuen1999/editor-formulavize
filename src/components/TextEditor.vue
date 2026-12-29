@@ -4,7 +4,7 @@
 
 <script lang="ts">
 import { debounce } from "lodash";
-import { defineComponent, watch } from "vue";
+import { defineComponent, markRaw, watch } from "vue";
 
 import {
   closeBrackets,
@@ -18,6 +18,9 @@ import {
   history,
   historyKeymap,
   indentWithTab,
+  redo as redoCommand,
+  selectAll as selectAllCommand,
+  undo as undoCommand,
 } from "@codemirror/commands";
 import {
   bracketMatching,
@@ -64,6 +67,13 @@ import { CompletionIndex } from "../autocomplete/autocompletion";
 import { getAllDynamicCompletionSources } from "../autocomplete/autocompleter";
 import { createRendererPropertyCompletionSource } from "../autocomplete/rendererPropertyCompleter";
 import { RendererDescriptor } from "@formulavize/renderer-api-formulavize";
+
+declare global {
+  interface Window {
+    /** Draft preserved across a Vite HMR remount of this component. */
+    __FVIZ_EDITOR_DRAFT__?: string;
+  }
+}
 
 // Tutorial header protection logic
 // This logic ensures that the tutorial header (a section of the editor
@@ -187,8 +197,18 @@ export default defineComponent({
       default: false,
     },
   },
-  emits: ["update-editorstate"],
-  expose: ["setEditorText", "setTutorialHeaderText", "setExamplesText"],
+  emits: ["update-editorstate", "editor-ready"],
+  expose: [
+    "setEditorText",
+    "getEditorText",
+    "setTutorialHeaderText",
+    "setExamplesText",
+    "undo",
+    "redo",
+    "selectAll",
+    "copySelection",
+    "pasteFromClipboard",
+  ],
   data() {
     return {
       editorView: null as EditorView | null,
@@ -356,8 +376,18 @@ export default defineComponent({
       state: editorState,
       parent: this.$refs.editorview as Element,
     });
-    this.editorView = view;
+    this.editorView = markRaw(view);
+    // Vite hot-reloads this component while the app is open. The remount
+    // rebuilds an empty EditorView, so put back what the previous instance
+    // held -- otherwise the content and its syntax highlighting just vanish
+    // until the whole page is reloaded.
+    const draft = window.__FVIZ_EDITOR_DRAFT__;
+    if (typeof draft === "string") {
+      delete window.__FVIZ_EDITOR_DRAFT__;
+      this.setEditorText(draft);
+    }
     view.focus();
+    this.$emit("editor-ready");
 
     watch(
       () => this.enableTabbingInEditor,
@@ -437,6 +467,11 @@ export default defineComponent({
       },
     );
   },
+  beforeUnmount() {
+    if (!import.meta.hot || import.meta.env.MODE === "test") return;
+    if (!this.editorView) return;
+    window.__FVIZ_EDITOR_DRAFT__ = this.getEditorText();
+  },
   methods: {
     // Discards the undo history by cycling the history compartment. Replacing
     // the whole document makes a new document rather than editing the one
@@ -453,6 +488,52 @@ export default defineComponent({
       this.editorView.dispatch({
         effects: historyCompartment.reconfigure(history()),
       });
+    },
+    getEditorText(): string {
+      return this.editorView?.state.doc.toString() ?? "";
+    },
+    undo(): void {
+      if (!this.editorView) return;
+      const view = this.editorView as unknown as EditorView;
+      undoCommand(view);
+      view.focus();
+    },
+    redo(): void {
+      if (!this.editorView) return;
+      const view = this.editorView as unknown as EditorView;
+      redoCommand(view);
+      view.focus();
+    },
+    selectAll(): void {
+      if (!this.editorView) return;
+      const view = this.editorView as unknown as EditorView;
+      selectAllCommand(view);
+      view.focus();
+    },
+    async copySelection(): Promise<void> {
+      if (!this.editorView) return;
+      const view = this.editorView as unknown as EditorView;
+      const range = view.state.selection.main;
+      if (range.empty) return;
+      const text = view.state.sliceDoc(range.from, range.to);
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (error) {
+        console.error("Failed to copy selection to clipboard:", error);
+      }
+      view.focus();
+    },
+    async pasteFromClipboard(): Promise<void> {
+      if (!this.editorView) return;
+      const view = this.editorView as unknown as EditorView;
+      try {
+        const text = await navigator.clipboard.readText();
+        if (!text) return;
+        view.dispatch(view.state.replaceSelection(text));
+        view.focus();
+      } catch (error) {
+        console.error("Failed to paste from clipboard:", error);
+      }
     },
     setEditorText(text: string): void {
       if (!this.editorView) return;
