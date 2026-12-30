@@ -1,6 +1,9 @@
 <template>
   <div class="cytoscape-wrapper">
-    <div ref="container" class="cytoscape-renderer" />
+    <div ref="container" class="cytoscape-renderer">
+      <!-- GIFs are DOM images because a canvas cannot animate them itself. -->
+      <div ref="gifOverlay" class="gif-overlay" aria-hidden="true" />
+    </div>
     <div ref="popperContainer" class="popper-overlay" />
     <div class="timeline-control">
       <button
@@ -43,11 +46,12 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, PropType } from "vue";
+import { defineComponent, markRaw, PropType } from "vue";
 import cytoscape, {
   Core,
   ElementsDefinition,
   Layouts,
+  NodeSingular,
   StylesheetCSS,
 } from "cytoscape";
 import cytoscapePopper, {
@@ -86,6 +90,17 @@ import {
   computeTimelinePlan,
   isTimelinePending,
 } from "./animationTimeline.js";
+import {
+  GIF_OVERLAY_CLASS,
+  GIF_OVERLAY_STYLESHEETS,
+  cssBackgroundFit,
+  cssObjectFit,
+  cssUrl,
+  firstNumericStyleValue,
+  firstStyleString,
+  getSingleGifUrl,
+  nodePstyle,
+} from "./gifBackgrounds.js";
 // file-saver is CommonJS, so it is imported by default and destructured:
 // a named import survives a bundler but not Node's ESM loader, which
 // this package's published build has to go through.
@@ -134,6 +149,19 @@ function ensureRendererExtensions(): void {
   }
 }
 
+/** Wash-out treatment for the static first frame of a not-yet-revealed node. */
+const PENDING_GIF_FILTER = "grayscale(1) brightness(1.2) opacity(0.45)";
+
+interface GifOverlayEntry {
+  node: NodeSingular;
+  element: HTMLDivElement;
+  /** Holds the GIF's first frame while the node is still pending. */
+  still: HTMLCanvasElement;
+  /** The CSS background that animates once the node is revealed. */
+  animatedBackground: string;
+  showingAnimation: boolean;
+}
+
 /**
  * AnimateRenderer - The initial animate renderer uses Cytoscape.js for DAG
  * visualization; animation will be layered on here later.
@@ -161,6 +189,10 @@ const AnimateRenderer = defineComponent({
       timelineStep: 0,
       timelineTotalSteps: 1,
       animationTimer: null as number | null,
+      gifOverlayEntries: markRaw(new Map<string, GifOverlayEntry>()) as Map<
+        string,
+        GifOverlayEntry
+      >,
     };
   },
   watch: {
@@ -179,6 +211,7 @@ const AnimateRenderer = defineComponent({
   },
   beforeUnmount(): void {
     this.stopTimelineAnimation();
+    this.clearGifOverlays();
     if (this.cy) {
       this.cy.destroy();
       // A layout awaiting its extension checks this before touching the core.
@@ -194,6 +227,9 @@ const AnimateRenderer = defineComponent({
         container: this.$refs.container as HTMLElement,
       });
       this.cy = cy;
+      // The GIF overlay is DOM, so it has to follow Cytoscape's own geometry
+      // whenever the canvas repaints (pan, zoom, drag, layout, reveal).
+      cy.on("render", this.syncGifOverlayGeometry);
       this.applyGrabbability();
       this.updateDag(this.dag);
     },
@@ -230,6 +266,7 @@ const AnimateRenderer = defineComponent({
       return [
         ...makeCyStylesheets(this.dag, this.isDark),
         ...TIMELINE_PENDING_STYLESHEETS,
+        ...GIF_OVERLAY_STYLESHEETS,
       ];
     },
 
@@ -258,6 +295,7 @@ const AnimateRenderer = defineComponent({
       const newStylesheets = this.makeStylesheets();
       this.applyStyles(newStylesheets);
       this.applyCanvasBackground();
+      this.refreshGifOverlays();
     },
 
     /**
@@ -344,6 +382,172 @@ const AnimateRenderer = defineComponent({
           );
         }
       });
+      this.syncGifOverlayGeometry();
+    },
+
+    /**
+     * Finds recipe backgrounds that are a single GIF and moves their display
+     * into a DOM layer over the canvas. The canvas draw of that image is
+     * suppressed so its frozen first frame cannot show through the animated
+     * one. Pending styles also hide images, so resolve the recipe's image
+     * first and restore the timeline's pending classes afterwards.
+     */
+    refreshGifOverlays(): void {
+      const cy = this.cy;
+      if (!cy) return;
+
+      const layer = this.$refs.gifOverlay as HTMLElement | undefined;
+      this.clearGifOverlays();
+      cy.nodes().removeClass(GIF_OVERLAY_CLASS);
+      if (!layer) {
+        this.applyTimelineState();
+        return;
+      }
+
+      cy.nodes().removeClass(TIMELINE_PENDING_CLASS);
+      for (const node of cy.nodes()) {
+        const url = getSingleGifUrl(nodePstyle(node, "background-image").value);
+        if (!url) continue;
+        node.addClass(GIF_OVERLAY_CLASS);
+        const overlay = this.createGifOverlayElement(node, url);
+        layer.appendChild(overlay.element);
+        this.gifOverlayEntries.set(node.id(), { node, ...overlay });
+      }
+
+      this.applyTimelineState();
+    },
+
+    createGifOverlayElement(
+      node: NodeSingular,
+      url: string,
+    ): {
+      element: HTMLDivElement;
+      still: HTMLCanvasElement;
+      animatedBackground: string;
+      showingAnimation: boolean;
+    } {
+      const element = document.createElement("div");
+      element.className = "gif-node-overlay";
+      element.dataset.nodeId = node.id();
+
+      const fit = firstStyleString(
+        nodePstyle(node, "background-fit").value,
+        "none",
+      );
+      const position = [
+        nodePstyle(node, "background-position-x").strValue || "50%",
+        nodePstyle(node, "background-position-y").strValue || "50%",
+      ].join(" ");
+
+      const style = element.style;
+      style.position = "absolute";
+      style.top = "0";
+      style.left = "0";
+      style.display = "none";
+      style.overflow = "hidden";
+      style.pointerEvents = "none";
+      style.userSelect = "none";
+      style.backgroundRepeat = firstStyleString(
+        nodePstyle(node, "background-repeat").value,
+        "no-repeat",
+      );
+      style.backgroundSize = cssBackgroundFit(fit);
+      style.backgroundPosition = position;
+      // Start on the static first frame. syncGifOverlayGeometry switches to
+      // the animated background when the timeline reveals this node.
+      style.backgroundImage = "none";
+
+      const still = document.createElement("canvas");
+      still.className = "gif-node-overlay-still";
+      still.style.position = "absolute";
+      still.style.inset = "0";
+      still.style.width = "100%";
+      still.style.height = "100%";
+      still.style.objectFit = cssObjectFit(fit);
+      still.style.objectPosition = position;
+      still.style.pointerEvents = "none";
+      still.style.filter = PENDING_GIF_FILTER;
+      still.style.display = "block";
+      element.appendChild(still);
+      this.renderGifFirstFrame(still, url);
+
+      return {
+        element,
+        still,
+        animatedBackground: cssUrl(url),
+        showingAnimation: false,
+      };
+    },
+
+    /**
+     * A 2D canvas always draws the first/default frame of an animated image,
+     * independent of GIF playback. That makes a one-off draw a cheap still
+     * frame even when the image host does not allow CORS reads.
+     */
+    renderGifFirstFrame(still: HTMLCanvasElement, url: string): void {
+      const image = new Image();
+      image.addEventListener("load", () => {
+        if (!still.isConnected) return;
+        if (!image.naturalWidth || !image.naturalHeight) return;
+        still.width = image.naturalWidth;
+        still.height = image.naturalHeight;
+        still.getContext("2d")?.drawImage(image, 0, 0);
+      });
+      image.src = url;
+    },
+
+    syncGifOverlayGeometry(): void {
+      for (const entry of this.gifOverlayEntries.values()) {
+        const { node, element, still } = entry;
+        if (node.removed() || !node.visible()) {
+          element.style.display = "none";
+          continue;
+        }
+
+        const width = Number.parseFloat(node.renderedStyle("width"));
+        const height = Number.parseFloat(node.renderedStyle("height"));
+        if (!Number.isFinite(width) || !Number.isFinite(height)) {
+          element.style.display = "none";
+          continue;
+        }
+
+        const showAnimation = !node.hasClass(TIMELINE_PENDING_CLASS);
+        if (entry.showingAnimation !== showAnimation) {
+          entry.showingAnimation = showAnimation;
+          element.style.backgroundImage = showAnimation
+            ? entry.animatedBackground
+            : "none";
+          still.style.display = showAnimation ? "none" : "block";
+        }
+
+        const position = node.renderedPosition();
+        element.style.display = "block";
+        element.style.width = `${width}px`;
+        element.style.height = `${height}px`;
+        element.style.transform = `translate(${position.x - width / 2}px, ${
+          position.y - height / 2
+        }px)`;
+        element.style.opacity = String(
+          firstNumericStyleValue(nodePstyle(node, "opacity").value, 1) *
+            firstNumericStyleValue(
+              nodePstyle(node, "background-image-opacity").value,
+              1,
+            ),
+        );
+      }
+    },
+
+    clearGifOverlays(): void {
+      for (const { element } of this.gifOverlayEntries.values()) {
+        element.remove();
+      }
+      this.gifOverlayEntries.clear();
+    },
+
+    setGifCanvasBackgroundsSuppressed(suppressed: boolean): void {
+      for (const { node } of this.gifOverlayEntries.values()) {
+        node.toggleClass(GIF_OVERLAY_CLASS, suppressed);
+      }
     },
 
     updateDag(dag: Dag): void {
@@ -409,7 +613,7 @@ const AnimateRenderer = defineComponent({
         if (diff.topologyChanged || layoutChanged) this.runLayout();
       }
 
-      this.applyTimelineState();
+      this.refreshGifOverlays();
       this.applyCanvasBackground();
       this.previousElements = newElements;
     },
@@ -436,12 +640,20 @@ const AnimateRenderer = defineComponent({
       // so Cytoscape's canvas-based exporters capture them natively.
       const ghostIds = this.addGhostNodes();
 
-      const imgBlob = exportCyToBlob(this.cy, {
-        ...exportOptions,
-        backgroundColor: getCanvasBackgroundColor(this.dag),
-      });
-
-      this.removeGhostNodes(ghostIds);
+      let imgBlob: Blob | null;
+      try {
+        // The canvas copy of a GIF is suppressed while its DOM overlay is
+        // alive. Put it back for the export so bitmap and SVG exports contain
+        // the image (the static format can only capture one frame).
+        this.setGifCanvasBackgroundsSuppressed(false);
+        imgBlob = exportCyToBlob(this.cy, {
+          ...exportOptions,
+          backgroundColor: getCanvasBackgroundColor(this.dag),
+        });
+      } finally {
+        this.setGifCanvasBackgroundsSuppressed(true);
+        this.removeGhostNodes(ghostIds);
+      }
 
       if (!imgBlob) return;
       const fileName = exportOptions.fileName + "." + exportOptions.fileType;
@@ -461,11 +673,20 @@ export default AnimateRenderer;
 }
 
 .cytoscape-renderer {
+  position: relative;
   height: 100%;
   width: 100%;
   background-color: var(--fviz-bg);
   border: solid 1px var(--fviz-border);
   box-sizing: border-box;
+}
+
+.gif-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .popper-overlay {
