@@ -34,6 +34,9 @@
         <v-list-item role="menuitem" @click="$emit('save-as')">
           <v-list-item-title>Save As</v-list-item-title>
         </v-list-item>
+        <v-list-item role="menuitem" @click="$emit('print')">
+          <v-list-item-title>Print</v-list-item-title>
+        </v-list-item>
       </v-list>
     </v-menu>
 
@@ -101,6 +104,7 @@ defineEmits<{
   (e: "open"): void;
   (e: "save"): void;
   (e: "save-as"): void;
+  (e: "print"): void;
   (e: "file-info"): void;
   (e: "undo"): void;
   (e: "redo"): void;

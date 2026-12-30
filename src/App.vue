@@ -9,6 +9,7 @@
           @open="onOpenFile"
           @save="onSaveFile"
           @save-as="onSaveFileAs"
+          @print="onPrintFile"
           @file-info="onShowFileInfo"
           @undo="textEditor?.undo()"
           @redo="textEditor?.redo()"
@@ -104,6 +105,14 @@
     @restart-tutorial="onRestartTutorial"
   />
   <FileInfoPopup v-model:show-file-info="showFileInfo" :file-info="fileInfo" />
+  <UnsavedChangesDialog
+    :show="showUnsavedChangesPrompt"
+    :file-name="fileName"
+    :has-working-file="hasWorkingFile"
+    @save="resolveUnsavedChangesPrompt('save')"
+    @discard="resolveUnsavedChangesPrompt('discard')"
+    @cancel="resolveUnsavedChangesPrompt('cancel')"
+  />
   <v-snackbar v-model="showError" :timeout="5000" color="error">
     {{ errorMessage }}
     <template #actions>
@@ -125,8 +134,11 @@ import ExportOptionsPopup from "./components/ExportOptionsPopup.vue";
 import OptionsPopup from "./components/OptionsPopup.vue";
 import EditorMenuBar from "./components/EditorMenuBar.vue";
 import FileInfoPopup from "./components/FileInfoPopup.vue";
+import UnsavedChangesDialog from "./components/UnsavedChangesDialog.vue";
 import { useWorkingFile } from "./composables/useWorkingFile";
+import { useUnsavedChanges } from "./composables/useUnsavedChanges";
 import { FileInfo } from "./files/fileSystemAccess";
+import { printText } from "./printing/printText";
 import { Dag } from "@formulavize/compiler-frontend-fiz/dag";
 import { OptionsStore } from "./optionsStore";
 import { TutorialManager } from "./tutorial/tutorialManager";
@@ -173,6 +185,12 @@ const {
   saveFileAs,
   describeFile,
 } = useWorkingFile();
+const {
+  showUnsavedChangesPrompt,
+  markEditorClean,
+  confirmReplace,
+  resolveUnsavedChangesPrompt,
+} = useUnsavedChanges();
 
 const {
   curEditorState,
@@ -306,35 +324,56 @@ function reportFileError(error: unknown): void {
   showError.value = true;
 }
 
-function onNewFile() {
+async function saveCurrentFile(): Promise<boolean> {
+  try {
+    const contents = getCurrentEditorText();
+    const saved = await saveFile(contents);
+    if (saved) markEditorClean(contents);
+    return saved;
+  } catch (error) {
+    reportFileError(error);
+    return false;
+  }
+}
+
+async function onNewFile() {
+  if (!(await confirmReplace(getCurrentEditorText(), saveCurrentFile))) return;
   textEditor.value?.setEditorText("");
   newFile();
+  markEditorClean("");
 }
 
 async function onOpenFile() {
+  if (!(await confirmReplace(getCurrentEditorText(), saveCurrentFile))) return;
   try {
     const text = await openFile();
     if (text === null) return;
     textEditor.value?.setEditorText(text);
+    markEditorClean(text);
   } catch (error) {
     reportFileError(error);
   }
 }
 
 async function onSaveFile() {
+  await saveCurrentFile();
+}
+
+async function onSaveFileAs() {
   try {
-    await saveFile(getCurrentEditorText());
+    const contents = getCurrentEditorText();
+    const saved = await saveFileAs(contents);
+    if (saved) markEditorClean(contents);
   } catch (error) {
     reportFileError(error);
   }
 }
 
-async function onSaveFileAs() {
-  try {
-    await saveFileAs(getCurrentEditorText());
-  } catch (error) {
-    reportFileError(error);
-  }
+function onPrintFile() {
+  printText(
+    getCurrentEditorText(),
+    hasWorkingFile.value ? fileName.value : "Untitled",
+  );
 }
 
 async function onShowFileInfo() {
@@ -374,6 +413,7 @@ onMounted(() => {
   );
   tutorialManager.setDisableAnimations(debugMode.value);
   textEditor.value?.setEditorText(defaultCubic);
+  markEditorClean(defaultCubic);
 });
 </script>
 

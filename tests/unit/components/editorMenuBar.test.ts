@@ -116,6 +116,7 @@ describe("EditorMenuBar", () => {
       ["Open", "open"],
       ["Save", "save"],
       ["Save As", "save-as"],
+      ["Print", "print"],
     ] as const) {
       const entry = buttonWithText(wrapper, label);
       expect(entry.attributes("disabled")).toBeUndefined();
